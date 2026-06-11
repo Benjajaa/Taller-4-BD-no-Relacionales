@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Chat IA - Taller 4</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f4f4f9; }
+        h2 { text-align: center; color: #333; }
+        #chat-container { background: white; border: 1px solid #ccc; border-radius: 8px; height: 450px; overflow-y: auto; padding: 15px; margin-bottom: 15px; display: flex; flex-direction: column; gap: 10px; }
+        .mensaje-burbuja { max-width: 80%; padding: 10px 15px; border-radius: 15px; word-wrap: break-word; }
+        .user { align-self: flex-end; background-color: #007bff; color: white; border-bottom-right-radius: 2px; }
+        .assistant { align-self: flex-start; background-color: #e9ecef; color: black; border-bottom-left-radius: 2px; }
+        #input-container { display: flex; gap: 10px; }
+        #mensaje-input { flex-grow: 1; padding: 10px; border: 1px solid #ccc; border-radius: 5px; outline: none; }
+        button { padding: 10px 20px; background-color: #28a745; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        button:hover { background-color: #218838; }
+        #loading { font-size: 0.9em; color: gray; font-style: italic; display: none; text-align: center; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+    <h2>Mart-IA</h2>
+    <div id="chat-container"></div>
+    <div id="loading">La IA está pensando...</div>
+    <div id="input-container">
+        <input type="text" id="mensaje-input" placeholder="Escribe tu mensaje aquí..." autocomplete="off">
+        <button onclick="enviarMensaje()">Enviar</button>
+    </div>
+
+    <script>
+        const chatContainer = document.getElementById('chat-container');
+        const inputMensaje = document.getElementById('mensaje-input');
+        const loading = document.getElementById('loading');
+
+        // con esto se carga el historial completo al recargar la pagina
+        window.onload = async () => {
+            const res = await fetch('/historial');
+            const mensajes = await res.json();
+            mensajes.forEach(msg => agregarBurbuja(msg.rol, msg.contenido));
+        };
+
+        function agregarBurbuja(rol, textoInicial) {
+            const div = document.createElement('div');
+            div.className = `mensaje-burbuja ${rol}`;
+            div.innerText = textoInicial;
+            chatContainer.appendChild(div);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+            return div; // aqui se devuelve el div pa inyectarle el streaming de la ia
+        }
+
+        async function enviarMensaje() {
+            const texto = inputMensaje.value;
+            if (!texto) return;
+
+            agregarBurbuja('user', texto);
+            inputMensaje.value = '';
+            
+            loading.style.display = 'block';
+
+            const burbujaIA = agregarBurbuja('assistant', '');
+
+            // aqui se manda el msj al back y se espera el stream
+            const response = await fetch('/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mensaje: texto })
+            });
+
+            // esto es solo pa ocultar el "pensando..." cndo ya llega la respuesta
+            loading.style.display = 'none';
+
+            // aqui se lee el stream y se va mostrando el msj
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                
+                const chunk = decoder.decode(value);
+                const lineas = chunk.split('\n');
+                
+                for (let linea of lineas) {
+                    if (linea.startsWith('data: ')) {
+                        // Limpiar la etiqueta 'data:' y añadir el fragmento al texto
+                        const textoLimpio = linea.replace('data: ', '');
+                        burbujaIA.innerText += textoLimpio;
+                        chatContainer.scrollTop = chatContainer.scrollHeight;
+                    }
+                }
+            }
+        }
+
+        // asi se puede usar el ENTER  jiji
+        inputMensaje.addEventListener("keypress", function(event) {
+            if (event.key === "Enter") enviarMensaje();
+        });
+    </script>
+</body>
+</html>
